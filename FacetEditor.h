@@ -2163,7 +2163,7 @@ class KeyswitchSettings final : public juce::Component
         int action;
         const char* name;
         const char* behavior;
-        const char* group = nullptr;
+        const char* group; // Omitted entries default to nullptr; no NSDMI here so Clang accepts the constexpr tables below.
     };
 
     static constexpr std::array<Row, 10> techniqueRows{{
