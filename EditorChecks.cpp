@@ -613,7 +613,7 @@ int main(int argc, char** argv)
     menu->setSelectedId(7, juce::sendNotificationAsync);
     settings->syncState(FretboardSnapshot{}, 0, 0);
     int result = 1;
-    juce::MessageManager::callAsync([&]
+    auto runAsyncCheck = [&]
     {
         if (menu->getSelectedId() == 7)
         {
@@ -631,9 +631,20 @@ int main(int argc, char** argv)
             settings->syncState(FretboardSnapshot{}, 0, 0);
             result = locked && unlocked && !menu->isEnabled() && mode->getButtonText() == "MIDI Guitar: ON" ? 0 : 1;
         }
+    };
+   #if JUCE_MAC || JUCE_IOS
+    // AppKit does not run a usable message loop in this console harness, so deliver the queued
+    // ComboBox change directly and then run the deferred check.
+    if (menu->onChange) menu->onChange();
+    runAsyncCheck();
+   #else
+    juce::MessageManager::callAsync([&]
+    {
+        runAsyncCheck();
         juce::MessageManager::getInstance()->stopDispatchLoop();
     });
     juce::MessageManager::getInstance()->runDispatchLoop();
+   #endif
     if (result) std::cerr << "String selection or MIDI Guitar control failed\n";
     return result;
 }
