@@ -1,14 +1,14 @@
-# SONFORM Facet 0.4.1
+# SONFORM Facet 0.4.2
 
 Windows x64 · VST3 and standalone · [English](#english)
 
 ## 本版更新
 
-- **音名显示**与 Kontakt 一致，中央 C（MIDI 60）显示为 C3。实际音高和 MIDI 编号保持原值。
-- **连奏滑弦**：滑动时减缓基音和低次泛音的衰减，让抵达目标品前的余音更清楚。实时合成手指摩擦声，随滑速和力度变化，绕弦上的摩擦声较明显。
-- **单音拨弦**：扩大轻拨与重拨的音色差异，力度会影响高次泛音和音头。
-- **扫弦**：扩大轻扫与重扫的力度差异。同一采样点收到和弦与扫弦键时，先更新按弦再触发扫弦。扫弦时隐藏指定弦控件并停用指定弦切换键。退出后恢复原来的指定弦、单音奏法与连奏设置。
-- **4–1 弦扫弦键**：恢复 C-1 / C#-1（MIDI 12 / 13）的默认下扫 / 上扫绑定。单音模式下，这对键仍用于临时击勾弦 / 滑弦。旧工程若将扫弦动作保存为未分配，可在 Keyswitch Map 中单独补绑。
+- **琴头朝左吉他视图（默认）**：**PLAYER** 界面的电吉他默认改为**琴头朝左（Headstock Left）**布局，琴体、指板、护板、拾音器、琴桥、控制面板、变调夹及指板交互区域全面镜像适配，品位数字、徽标与控件文字保持正向可读。
+- **自选朝向设置**：在 **SETTINGS → GUITAR VIEW** 新增朝向选项，支持在 **Headstock Left** 与 **Headstock Right** 之间自由切换，并随宿主工程与预设保存（加载旧工程时默认琴头朝左）。
+- **掌根闷音（Palm Mute）建模优化**：
+  - 闷音键位可响应 `Palm Mute` 旋钮 / MIDI CC 深度调节（未调节时默认深度 0.68，调节后映射为 `0.28–1.0`）；在 Sustain 键位后调高 `Palm Mute` 旋钮 / CC 可恢复连续宿主控制。
+  - 引入随拨弦力度与各弦响应变化的动态阻尼及每音微变化（减少高速连续闷音的机械重复感），优化闷音起音瞬态并在闷音扫弦下保留力度音色动态。
 
 ## 下载与验证
 
@@ -16,7 +16,7 @@ Windows x64 · VST3 and standalone · [English](#english)
 
 - Windows x64 Release 构建通过。
 - `facet_dsp` 与 `facet_editor` 测试均通过。
-- 安装程序：`SONFORM-Facet-0.4.1-Windows-x64-Setup.exe`。
+- 安装程序：`SONFORM-Facet-0.4.2-Windows-x64-Setup.exe`。
 
 ---
 
@@ -24,11 +24,11 @@ Windows x64 · VST3 and standalone · [English](#english)
 
 ### What’s changed
 
-- **Note names** follow the Kontakt octave convention and display middle C (MIDI 60) as C3. Playback pitch and MIDI note numbers are unchanged.
-- **Legato slides** retain more low-partial energy during travel, keeping the sustain clearer before arrival. Synthesized finger friction follows slide speed and velocity and is stronger on wound strings.
-- **Single-note picking** has a wider tonal range across MIDI velocities, affecting upper partials and the attack.
-- **Strumming** has a wider dynamic range. When chord and strum MIDI events arrive at the same sample, fretting updates before the stroke. Strum mode hides the string selection control and disables its keyswitches. Exiting restores the previous string selection, single-note articulation, and legato settings.
-- **Strings 4–1 strum triggers** once again default to C-1 and C#-1 (MIDI 12 and 13) for downstrokes and upstrokes. The same keys still hold hammer/pull or slide in single-note mode. If an existing project saved either strum action as unassigned, rebind it in the Keyswitch Map.
+- **Headstock-left guitar view (default)**: The **PLAYER** view now defaults to a **Headstock Left** layout with mirrored body, neck, pickguard, pickups, bridge, control plate, capo, and interactive hit areas while keeping labels, fret numbers, and the headstock decal upright and readable.
+- **Selectable guitar orientation**: Added a **GUITAR VIEW** selector under **SETTINGS** to switch between **Headstock Left** and **Headstock Right**, saved with host projects and presets (legacy states default to Headstock Left).
+- **Palm mute modeling improvements**:
+  - The Palm Mute keyswitch now respects the `Palm Mute` knob / MIDI CC depth (defaulting to 0.68 when untouched, or `0.28–1.0` when dialed), and raising the knob / CC after a Sustain keyswitch restores continuous host control.
+  - Added velocity- and string-dependent dynamic damping with per-pluck micro-variation to avoid machine-gunning on fast muted passages, refined muted attack transients, and preserved velocity tonal color on muted strums.
 
 ### Build and verification
 

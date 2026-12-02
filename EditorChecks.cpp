@@ -386,6 +386,54 @@ static bool checkCapo(juce::AudioProcessor& processor, juce::AudioProcessorEdito
     return restoredOff;
 }
 
+static bool checkGuitarOrientation(juce::AudioProcessor& processor, juce::AudioProcessorEditor& editor)
+{
+    auto* orientation = findControl<juce::ComboBox>(editor, "Headstock Left");
+    if (!orientation || orientation->getNumItems() != 2
+        || orientation->getItemText(1) != "Headstock Right"
+        || orientation->getSelectedId() != 1
+        || orientation->getBounds().isEmpty()
+        || !orientation->findParentComponentOfClass<juce::Viewport>())
+        return false;
+
+    guitar_ui::FullGuitarStage* stage = nullptr;
+    std::function<void(juce::Component&)> findStage = [&](juce::Component& parent)
+    {
+        for (auto* child : parent.getChildren())
+        {
+            if (auto* candidate = dynamic_cast<guitar_ui::FullGuitarStage*>(child)) { stage = candidate; return; }
+            findStage(*child);
+            if (stage) return;
+        }
+    };
+    findStage(editor);
+    if (!stage || !stage->isHeadstockLeft()) return false;
+
+    orientation->setSelectedId(2, juce::sendNotificationSync);
+    if (stage->isHeadstockLeft()) return false;
+
+    juce::MemoryBlock saved;
+    processor.getStateInformation(saved);
+    std::unique_ptr<juce::AudioProcessor> restored(createPluginFilter());
+    restored->setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    juce::AudioParameterChoice* orientParam = nullptr;
+    for (auto* param : restored->getParameters())
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(param); choice && choice->paramID == "guitarOrientation")
+            orientParam = choice;
+    if (!orientParam || orientParam->getIndex() != 1) return false;
+
+    auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
+    if (!xml) return false;
+    auto legacyState = juce::ValueTree::fromXml(*xml);
+    legacyState.removeChild(legacyState.getChildWithProperty("id", "guitarOrientation"), nullptr);
+    juce::AudioProcessor::copyXmlToBinary(*legacyState.createXml(), saved);
+    restored->setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+    if (orientParam->getIndex() != 0) return false;
+
+    orientation->setSelectedId(1, juce::sendNotificationSync);
+    return stage->isHeadstockLeft();
+}
+
 // Measure complete processor callbacks, including event dispatch, voicing and output filters.
 static void benchmark(double rate, int block, bool strum)
 {
@@ -457,6 +505,9 @@ int main(int argc, char** argv)
     if (argc == 3 && juce::String(argv[1]).startsWith("--preview"))
     {
         auto& ui = static_cast<guitar_ui::FacetEditor&>(*editor);
+        if (juce::String(argv[1]) == "--preview-right")
+            if (auto* orientation = findControl<juce::ComboBox>(*editor, "Headstock Left"))
+                orientation->setSelectedId(2, juce::sendNotificationSync);
         if (juce::String(argv[1]) == "--preview-settings") ui.selectPage(1);
         if (juce::String(argv[1]) == "--preview-technique")
             if (auto* gear = dynamic_cast<juce::TextButton*>(editor->findChildWithID("playerControlsButton")))
@@ -566,6 +617,11 @@ int main(int argc, char** argv)
     if (!checkCapo(*processor, *editor))
     {
         std::cerr << "Capo routing, editor or state failed\n";
+        return 1;
+    }
+    if (!checkGuitarOrientation(*processor, *editor))
+    {
+        std::cerr << "Guitar orientation control, stage or state failed\n";
         return 1;
     }
     auto* range = findControl<juce::ComboBox>(*settings, "All strings");

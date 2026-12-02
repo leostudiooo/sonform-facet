@@ -55,6 +55,8 @@ class FacetProcessor final : public juce::AudioProcessor, private juce::AsyncUpd
         layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID("mpe", 1), "MPE", false));
         addI("mpeBendRange", "MPE Member Bend Range (semitones)", 1, 96, 48);
         layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID("mpeByString", 1), "MPE Per String", false));
+        layout.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID("guitarOrientation", 1),
+            "Guitar Orientation", juce::StringArray{"Headstock Left", "Headstock Right"}, 0));
         return layout;
     }
 
@@ -629,7 +631,7 @@ public:
                     backfill(id);
                 keyswitchMap.restore(restored.getProperty("facetKeyswitchNotes").toString());
                 restored.removeProperty("facetKeyswitchNotes", nullptr);
-                for (const auto* id : {"strum", "strumTime", "stringIntent", "strumRange", "mpe", "mpeBendRange", "mpeByString"})
+                for (const auto* id : {"strum", "strumTime", "stringIntent", "strumRange", "mpe", "mpeBendRange", "mpeByString", "guitarOrientation"})
                     backfill(id);
                 state.replaceState(restored);
             }

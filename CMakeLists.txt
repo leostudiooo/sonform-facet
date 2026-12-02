@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Facet VERSION 0.4.1 LANGUAGES C CXX)
+project(Facet VERSION 0.4.2 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 
 add_library(FacetDSP INTERFACE)

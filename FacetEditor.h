@@ -600,6 +600,23 @@ public:
         repaint();
     }
 
+    void setHeadstockLeft(bool left)
+    {
+        if (headstockLeft == left) return;
+        headstockLeft = left;
+        if (!getLocalBounds().isEmpty())
+            computeGeometry(getLocalBounds().toFloat());
+        repaint();
+    }
+
+    bool isHeadstockLeft() const noexcept { return headstockLeft; }
+
+    void resized() override
+    {
+        if (!getLocalBounds().isEmpty())
+            computeGeometry(getLocalBounds().toFloat());
+    }
+
     void paint(juce::Graphics& g) override
     {
         auto full = getLocalBounds().toFloat();
@@ -801,6 +818,7 @@ private:
     int capoFret = 0;
     double animPhase = 0.0;
     bool showNoteNames = true;
+    bool headstockLeft = true;
 
     HoverControl hoverControl = HoverControl::none;
     HoverControl activeDrag = HoverControl::none;
@@ -818,8 +836,20 @@ private:
     float nutX = 0.f, neckEndX = 0.f, bridgeSaddleX = 0.f, bridgePickupX = 0.f, neckPickupX = 0.f;
     float neckCenterY = 0.f, nutHalfH = 0.f, bodyEndHalfH = 0.f;
 
-    float gx(float nx) const noexcept { return gRect.getX() + nx * gRect.getWidth(); }
-    float gy(float ny) const noexcept { return gRect.getY() + ny * gRect.getHeight(); }
+    float nutDir() const noexcept { return headstockLeft ? -1.f : 1.f; }
+    float gx(float nx) const noexcept
+    {
+        return gRect.getX() + (headstockLeft ? (1.f - nx) : nx) * gRect.getWidth();
+    }
+    float gy(float ny) const noexcept
+    {
+        return gRect.getY() + (headstockLeft ? (1.f - ny) : ny) * gRect.getHeight();
+    }
+
+    static juce::Rectangle<float> rectFromEdges(float xA, float yA, float xB, float yB) noexcept
+    {
+        return {std::min(xA, xB), std::min(yA, yB), std::abs(xB - xA), std::abs(yB - yA)};
+    }
 
     int currentOpenMidi(int s) const noexcept
     {
@@ -842,7 +872,8 @@ private:
 
     void updateSwitchFromX(float x)
     {
-        const float t = std::clamp((x - switchSlotRect.getX()) / std::max(1.f, switchSlotRect.getWidth()), 0.f, 1.f);
+        float t = std::clamp((x - switchSlotRect.getX()) / std::max(1.f, switchSlotRect.getWidth()), 0.f, 1.f);
+        if (headstockLeft) t = 1.f - t;
         float target = 0.5f;
         if (t < 0.33f) target = 0.0f;
         else if (t > 0.67f) target = 1.0f;
@@ -904,17 +935,21 @@ private:
 
     float neckHalfHeightAtX(float x) const noexcept
     {
-        const float t = std::clamp((nutX - x) / std::max(1.f, nutX - neckEndX), 0.f, 1.f);
+        const float denom = neckEndX - nutX;
+        const float t = std::clamp((x - nutX) / (std::abs(denom) < 1.f ? 1.f : denom), 0.f, 1.f);
         return nutHalfH + t * (bodyEndHalfH - nutHalfH);
     }
 
     float stringYAtX(int s, float x) const noexcept
     {
-        const float clampedX = std::clamp(x, bridgeSaddleX, nutX);
-        const float halfH = clampedX >= neckEndX
+        const float lo = std::min(bridgeSaddleX, nutX);
+        const float hi = std::max(bridgeSaddleX, nutX);
+        const float clampedX = std::clamp(x, lo, hi);
+        const bool onNeck = headstockLeft ? (clampedX <= neckEndX) : (clampedX >= neckEndX);
+        const float halfH = onNeck
             ? neckHalfHeightAtX(clampedX) * 0.80f
-            : bodyEndHalfH * 0.80f + (neckEndX - clampedX) / std::max(1.f, neckEndX - bridgeSaddleX) * (bodyEndHalfH * 0.16f);
-        const float t = static_cast<float>(s) / 5.f;
+            : bodyEndHalfH * 0.80f + std::abs(clampedX - neckEndX) / std::max(1.f, std::abs(bridgeSaddleX - neckEndX)) * (bodyEndHalfH * 0.16f);
+        const float t = headstockLeft ? (1.f - static_cast<float>(s) / 5.f) : (static_cast<float>(s) / 5.f);
         return (neckCenterY - halfH) + t * (halfH * 2.f);
     }
 
@@ -1013,20 +1048,22 @@ private:
                                 "Facet", 0.f, 0.f);
         facetDecal.clear();
         lettering.createPath(facetDecal);
+        const float decalX = std::min(gx(0.871f), gx(0.871f + 0.074f));
+        const float decalY = std::min(gy(0.532f), gy(0.532f + 0.052f));
         facetDecal.applyTransform(facetDecal.getTransformToScaleToFit(
-            gx(.871f), gy(.532f), gRect.getWidth() * .074f, gRect.getHeight() * .052f, true));
+            decalX, decalY, gRect.getWidth() * .074f, gRect.getHeight() * .052f, true));
 
-        bridgePlate = {gx(0.1245f), gy(0.3770f), gx(0.2275f) - gx(0.1245f), gy(0.6260f) - gy(0.3770f)};
+        bridgePlate = rectFromEdges(gx(0.1245f), gy(0.3770f), gx(0.2275f), gy(0.6260f));
         bridgeSaddleX = gx(0.1450f);
         bridgePickupX = gx(0.2015f);
         neckPickupX = gx(0.3175f);
 
-        controlPlate = {gx(0.0680f), gy(0.7120f), gx(0.2315f) - gx(0.0680f), gy(0.8080f) - gy(0.7120f)};
+        controlPlate = rectFromEdges(gx(0.0680f), gy(0.7120f), gx(0.2315f), gy(0.8080f));
         const float knobD = controlPlate.getHeight() * 0.68f;
         const float cpCy = controlPlate.getCentreY();
         toneKnobRect = {gx(0.0910f) - knobD * 0.5f, cpCy - knobD * 0.5f, knobD, knobD};
         volKnobRect = {gx(0.1550f) - knobD * 0.5f, cpCy - knobD * 0.5f, knobD, knobD};
-        switchSlotRect = {gx(0.1760f), cpCy - knobD * 0.42f, gx(0.2140f) - gx(0.1760f), knobD * 0.84f};
+        switchSlotRect = rectFromEdges(gx(0.1760f), cpCy - knobD * 0.42f, gx(0.2140f), cpCy + knobD * 0.42f);
 
         for (int s = 0; s < 6; ++s)
         {
@@ -1037,12 +1074,14 @@ private:
         // External Hand Position Bracket hit areas (above and below the neck)
         const int startFret = handPosition == 0 ? capoFret : std::max(handPosition, capoFret);
         const int endFret = std::min(kNumFrets, startFret + 4);
-        const float xRight = (startFret == 0) ? nutX + 6.f : fretX[static_cast<size_t>(startFret - 1)];
-        const float xLeft = fretX[static_cast<size_t>(endFret)];
+        const float xStart = (startFret == 0) ? nutX + 6.f * nutDir() : fretX[static_cast<size_t>(startFret - 1)];
+        const float xEnd = fretX[static_cast<size_t>(endFret)];
+        const float xMin = std::min(xStart, xEnd);
+        const float xMax = std::max(xStart, xEnd);
         const float yAbove = neckCenterY - bodyEndHalfH - 42.f;
         const float yBelow = neckCenterY + bodyEndHalfH + 8.f;
-        handBracketHitTop = {xLeft - 6.f, yAbove, (xRight - xLeft) + 12.f, 22.f};
-        handBracketHitBot = {xLeft - 6.f, yBelow, (xRight - xLeft) + 12.f, 22.f};
+        handBracketHitTop = {xMin - 6.f, yAbove, (xMax - xMin) + 12.f, 22.f};
+        handBracketHitBot = {xMin - 6.f, yBelow, (xMax - xMin) + 12.f, 22.f};
 
         if (capoFret > 0)
         {
@@ -1068,15 +1107,18 @@ private:
 
     float fretCenterX(int fret) const noexcept
     {
-        if (fret <= 0) return nutX + 12.f;
+        if (fret <= 0) return nutX + 12.f * nutDir();
         const int clamped = std::clamp(fret, 1, kNumFrets);
         return 0.5f * (fretX[static_cast<size_t>(clamped - 1)] + fretX[static_cast<size_t>(clamped)]);
     }
 
     bool hitTestFretOrBodyString(juce::Point<float> p, int& outString, int& outFret) const noexcept
     {
-        if (p.x < bridgeSaddleX || p.x > nutX + 24.f) return false;
-        const float halfH = p.x >= neckEndX ? neckHalfHeightAtX(std::min(p.x, nutX)) + 7.f : bodyEndHalfH + 9.f;
+        const float minX = headstockLeft ? (nutX - 24.f) : bridgeSaddleX;
+        const float maxX = headstockLeft ? bridgeSaddleX : (nutX + 24.f);
+        if (p.x < minX || p.x > maxX) return false;
+        const bool onBody = headstockLeft ? (p.x > neckEndX) : (p.x < neckEndX);
+        const float halfH = onBody ? bodyEndHalfH + 9.f : neckHalfHeightAtX(p.x) + 7.f;
         if (std::abs(p.y - neckCenterY) > halfH) return false;
 
         int bestS = 0;
@@ -1087,14 +1129,15 @@ private:
             if (d < bestDist) { bestDist = d; bestS = s; }
         }
 
-        if (p.x < neckEndX)
+        if (onBody)
         {
             outString = bestS;
             const int af = snapshot.strings[static_cast<size_t>(bestS)].activeFret;
             outFret = af >= capoFret ? af : capoFret;
             return true;
         }
-        if (p.x >= nutX - 2.f)
+        const bool onNut = headstockLeft ? (p.x <= nutX + 2.f) : (p.x >= nutX - 2.f);
+        if (onNut)
         {
             if (capoFret > 0) return false;
             outString = bestS;
@@ -1103,7 +1146,9 @@ private:
         }
         for (int f = 1; f <= kNumFrets; ++f)
         {
-            if (p.x >= fretX[static_cast<size_t>(f)])
+            const bool inFret = headstockLeft ? (p.x <= fretX[static_cast<size_t>(f)])
+                                              : (p.x >= fretX[static_cast<size_t>(f)]);
+            if (inFret)
             {
                 if (f < capoFret) return false;
                 outString = bestS;
@@ -1219,16 +1264,17 @@ private:
         g.setColour(juce::Colours::black.withAlpha(0.10f));
         g.fillPath(headstockPath, juce::AffineTransform::translation(1.f, 5.f));
 
+        const float dir = nutDir();
         for (int s = 0; s < 6; ++s)
         {
             const auto post = tunerPostPos[static_cast<size_t>(s)];
-            const float bx = post.x + 8.f;
-            const float by = post.y - 16.f;
+            const float bx = post.x + 8.f * dir;
+            const float by = post.y - 16.f * dir;
             g.setColour(juce::Colour(Palette::chromeDark));
             g.drawLine(post.x, post.y, bx, by, 2.5f);
             juce::Path btn;
             btn.addRoundedRectangle(-6.f, -4.2f, 12.f, 8.4f, 3.2f);
-            btn.applyTransform(juce::AffineTransform::rotation(0.42f).translated(bx + 2.f, by - 3.f));
+            btn.applyTransform(juce::AffineTransform::rotation(0.42f).translated(bx + 2.f * dir, by - 3.f * dir));
             juce::ColourGradient pegGrad(juce::Colour(Palette::chromeLight), bx - 4.f, by - 8.f,
                                          juce::Colour(Palette::chromeDark), bx + 6.f, by + 2.f, false);
             g.setGradientFill(pegGrad);
@@ -1284,14 +1330,15 @@ private:
             for (int i = -4; i <= 4; ++i)
             {
                 const float y = neckCenterY + static_cast<float>(i) * (bodyEndHalfH * 0.22f);
-                g.drawHorizontalLine(static_cast<int>(y), neckEndX, nutX);
+                g.drawHorizontalLine(static_cast<int>(y), std::min(neckEndX, nutX), std::max(neckEndX, nutX));
             }
         }
 
         g.setColour(juce::Colour(Palette::mapleEdge).withAlpha(0.55f));
         g.strokePath(fretboardPath, juce::PathStrokeType(0.9f));
 
-        juce::Rectangle<float> nutRect(nutX - 1.f, neckCenterY - nutHalfH, 5.5f, nutHalfH * 2.f);
+        const float nutLeft = headstockLeft ? (nutX - 4.5f) : (nutX - 1.f);
+        juce::Rectangle<float> nutRect(nutLeft, neckCenterY - nutHalfH, 5.5f, nutHalfH * 2.f);
         g.setColour(juce::Colour(Palette::nutIvory));
         g.fillRect(nutRect);
         g.setColour(juce::Colours::black.withAlpha(0.35f));
@@ -1327,7 +1374,7 @@ private:
                 const float x1 = fretX[static_cast<size_t>(af - 1)];
                 const float halfH = neckHalfHeightAtX(0.5f * (x0 + x1));
                 g.setColour(juce::Colour(Palette::amberBright).withAlpha(0.18f));
-                g.fillRect(x0, neckCenterY - halfH, x1 - x0, halfH * 2.f);
+                g.fillRect(std::min(x0, x1), neckCenterY - halfH, std::abs(x1 - x0), halfH * 2.f);
             }
         }
 
@@ -1338,7 +1385,7 @@ private:
             g.setColour(juce::Colour(0xffcfd5df).withAlpha(0.82f));
             g.drawLine(x, neckCenterY - halfH, x, neckCenterY + halfH, f == 12 ? 1.7f : 1.2f);
             g.setColour(juce::Colours::black.withAlpha(0.45f));
-            g.drawLine(x - 1.1f, neckCenterY - halfH, x - 1.1f, neckCenterY + halfH, 0.7f);
+            g.drawLine(x - 1.1f * nutDir(), neckCenterY - halfH, x - 1.1f * nutDir(), neckCenterY + halfH, 0.7f);
         }
 
         if (capoFret > 0)
@@ -1361,8 +1408,10 @@ private:
     {
         const int startFret = handPosition == 0 ? capoFret : std::max(handPosition, capoFret);
         const int endFret = std::min(kNumFrets, startFret + 4);
-        const float xRight = (startFret == 0) ? nutX + 4.f : fretX[static_cast<size_t>(startFret - 1)];
-        const float xLeft = fretX[static_cast<size_t>(endFret)];
+        const float xStart = (startFret == 0) ? nutX + 4.f * nutDir() : fretX[static_cast<size_t>(startFret - 1)];
+        const float xEnd = fretX[static_cast<size_t>(endFret)];
+        const float xLeft = std::min(xStart, xEnd);
+        const float xRight = std::max(xStart, xEnd);
         const float topEdge = neckCenterY - bodyEndHalfH - 28.f;
         const float botEdge = neckCenterY + bodyEndHalfH + 14.f;
         const bool hot = hoverControl == HoverControl::handPosBracket || activeDrag == HoverControl::handPosBracket;
@@ -1394,7 +1443,9 @@ private:
             + (handPosCc > 0 ? " | CC" + juce::String(handPosCc) : "");
         const float pillW = std::max(94.f, xRight - xLeft);
         const float cx = 0.5f * (xLeft + xRight);
-        juce::Rectangle<float> pill(std::clamp(cx - pillW * 0.5f, neckEndX - 10.f, nutX + 12.f - pillW),
+        const float neckMinX = std::min(neckEndX, nutX);
+        const float neckMaxX = std::max(neckEndX, nutX);
+        juce::Rectangle<float> pill(std::clamp(cx - pillW * 0.5f, neckMinX - 10.f, neckMaxX + 12.f - pillW),
                                     topEdge - 18.f, pillW, 16.f);
         g.setColour(col.withAlpha(hot ? 1.f : 0.90f));
         g.fillRoundedRectangle(pill, 4.f);
@@ -1445,7 +1496,8 @@ private:
             for (int s = 0; s < 6; ++s)
             {
                 const float sy = stringYAtX(s, bridgeSaddleX);
-                juce::Rectangle<float> saddle(bridgePlate.getX() + 5.f, sy - 4.2f, 22.f, 8.4f);
+                const float saddleX = headstockLeft ? (bridgePlate.getRight() - 5.f - 22.f) : (bridgePlate.getX() + 5.f);
+                juce::Rectangle<float> saddle(saddleX, sy - 4.2f, 22.f, 8.4f);
                 juce::ColourGradient sg(juce::Colour(0xffffffff), saddle.getX(), saddle.getY(),
                                         juce::Colour(0xffa9b1bf), saddle.getX(), saddle.getBottom(), false);
                 g.setGradientFill(sg);
@@ -1455,10 +1507,11 @@ private:
             }
 
             const float ph = bridgePlate.getHeight() * 0.84f;
+            const float slant = 0.24f;
             juce::Rectangle<float> bCoil(bridgePickupX - 9.5f, neckCenterY - ph * 0.5f, 19.f, ph);
             juce::Path coilPath;
             coilPath.addRoundedRectangle(bCoil, 8.5f);
-            coilPath.applyTransform(juce::AffineTransform::rotation(0.24f, bCoil.getCentreX(), bCoil.getCentreY()));
+            coilPath.applyTransform(juce::AffineTransform::rotation(slant, bCoil.getCentreX(), bCoil.getCentreY()));
 
             if (bridgeGlow > 0.f)
             {
@@ -1473,7 +1526,7 @@ private:
             for (int s = 0; s < 6; ++s)
             {
                 const float sy = stringYAtX(s, bridgePickupX);
-                const float dx = -std::tan(0.24f) * (sy - bCoil.getCentreY());
+                const float dx = -std::tan(slant) * (sy - bCoil.getCentreY());
                 g.setColour(juce::Colour(Palette::chromeLight));
                 g.fillEllipse(bridgePickupX + dx - 2.3f, sy - 2.3f, 4.6f, 4.6f);
             }
@@ -1482,11 +1535,15 @@ private:
         const bool isMuted = palmMute > 0.02f || (snapshot.articulation == 2);
         if (isMuted)
         {
-            const float amt = snapshot.articulation == 2 ? 0.85f : palmMute;
-            juce::Rectangle<float> mz(bridgeSaddleX, neckCenterY - bodyEndHalfH * 1.15f,
-                                      28.f * amt, bodyEndHalfH * 2.3f);
-            juce::ColourGradient mg(juce::Colour(Palette::roseBright).withAlpha(0.35f * amt), mz.getX(), 0.f,
-                                    juce::Colour(Palette::roseBright).withAlpha(0.0f), mz.getRight(), 0.f, false);
+            const float amt = snapshot.articulation == 2
+                ? (palmMute > 0.001f ? 0.28f + 0.72f * palmMute : 0.68f)
+                : palmMute;
+            const float mw = 28.f * amt;
+            const float mx = headstockLeft ? (bridgeSaddleX - mw) : bridgeSaddleX;
+            juce::Rectangle<float> mz(mx, neckCenterY - bodyEndHalfH * 1.15f, mw, bodyEndHalfH * 2.3f);
+            juce::ColourGradient mg(juce::Colour(Palette::roseBright).withAlpha(0.35f * amt), bridgeSaddleX, 0.f,
+                                    juce::Colour(Palette::roseBright).withAlpha(0.0f),
+                                    headstockLeft ? mz.getX() : mz.getRight(), 0.f, false);
             g.setGradientFill(mg);
             g.fillRect(mz);
         }
@@ -1545,10 +1602,11 @@ private:
             g.drawLine(cx + std::sin(angle) * (ir * 0.25f), cy - std::cos(angle) * (ir * 0.25f),
                        cx + std::sin(angle) * (ir * 0.92f), cy - std::cos(angle) * (ir * 0.92f), 1.9f);
 
+            const float labelY = headstockLeft ? (controlPlate.getY() - 14.f) : (controlPlate.getBottom() + 2.f);
             g.setColour(hot ? juce::Colour(Palette::amber) : juce::Colour(Palette::inkSecondary));
             g.setFont(juce::Font(juce::FontOptions("Consolas", 8.5f, juce::Font::bold)));
             g.drawText(caption + " " + juce::String(juce::roundToInt(value * 100.f)),
-                       juce::Rectangle<float>(cx - 24.f, controlPlate.getBottom() + 2.f, 48.f, 12.f).toNearestInt(),
+                       juce::Rectangle<float>(cx - 24.f, labelY, 48.f, 12.f).toNearestInt(),
                        juce::Justification::centred);
         };
 
@@ -1565,7 +1623,8 @@ private:
             g.fillRoundedRectangle(slot, 2.f);
 
             const int step = currentSwitchStep(); // 0=BRIDGE, 1=MIDDLE, 2=NECK
-            const float tipX = slot.getX() + (static_cast<float>(step) * 0.5f) * slot.getWidth();
+            const float frac = headstockLeft ? (1.f - static_cast<float>(step) * 0.5f) : (static_cast<float>(step) * 0.5f);
+            const float tipX = slot.getX() + frac * slot.getWidth();
             const float tipY = switchSlotRect.getCentreY();
 
             if (hot)
@@ -1578,11 +1637,12 @@ private:
             g.setColour(hot ? juce::Colour(Palette::amberBright) : juce::Colour(0xff525866));
             g.drawRoundedRectangle(tipX - 5.f, tipY - 7.f, 10.f, 14.f, 3.5f, 1.f);
 
+            const float labelY = headstockLeft ? (controlPlate.getY() - 14.f) : (controlPlate.getBottom() + 2.f);
             const char* posNames[] = {"BRIDGE", "MIDDLE", "NECK"};
             g.setColour(hot ? juce::Colour(Palette::amber) : juce::Colour(Palette::inkSecondary));
             g.setFont(juce::Font(juce::FontOptions("Consolas", 8.5f, juce::Font::bold)));
             g.drawText(posNames[step],
-                       juce::Rectangle<float>(switchSlotRect.getCentreX() - 24.f, controlPlate.getBottom() + 2.f, 48.f, 12.f).toNearestInt(),
+                       juce::Rectangle<float>(switchSlotRect.getCentreX() - 24.f, labelY, 48.f, 12.f).toNearestInt(),
                        juce::Justification::centred);
         }
     }
@@ -1592,7 +1652,7 @@ private:
         const float yTop = neckCenterY - bodyEndHalfH - 18.f;
         g.setFont(juce::Font(juce::FontOptions("Consolas", 8.5f, juce::Font::bold)));
         g.setColour(juce::Colour(Palette::inkSecondary));
-        g.drawText("0", juce::Rectangle<float>(nutX + 4.f, yTop, 16.f, 13.f).toNearestInt(),
+        g.drawText("0", juce::Rectangle<float>(fretCenterX(0) - 8.f, yTop, 16.f, 13.f).toNearestInt(),
                    juce::Justification::centred);
 
         for (int f = 1; f <= kNumFrets; ++f)
@@ -1623,7 +1683,7 @@ private:
     {
         if (hoverControl != HoverControl::none || hoverString < 0 || hoverFret < 0) return;
         const float cx = fretCenterX(hoverFret);
-        const float cy = stringYAtX(hoverString, std::min(cx, nutX));
+        const float cy = stringYAtX(hoverString, cx);
         g.setColour(juce::Colour(Palette::amberBright).withAlpha(0.28f));
         g.fillEllipse(cx - 8.f, cy - 8.f, 16.f, 16.f);
         g.setColour(juce::Colour(Palette::amberBright));
@@ -1645,7 +1705,7 @@ private:
             const float yNut = stringYAtX(s, nutX);
             const auto post = tunerPostPos[static_cast<size_t>(s)];
             g.setColour(baseCol.withAlpha(0.82f));
-            g.drawLine(nutX + 2.f, yNut, post.x, post.y, std::max(0.75f, thick * 0.72f));
+            g.drawLine(nutX + 2.f * nutDir(), yNut, post.x, post.y, std::max(0.75f, thick * 0.72f));
 
             const float openAnchorX = capoFret > 0 ? fretX[static_cast<size_t>(capoFret)] : nutX;
             float fretAnchorX = openAnchorX;
@@ -1671,7 +1731,7 @@ private:
             {
                 g.setColour(baseCol.withAlpha(0.42f));
                 g.drawLine(nutX, yNut, openAnchorX, yOpenAnchor, thick);
-                if (fretAnchorX < openAnchorX)
+                if (headstockLeft ? (fretAnchorX > openAnchorX) : (fretAnchorX < openAnchorX))
                 {
                     g.setColour(baseCol.withAlpha(active ? 0.55f : 0.85f));
                     g.drawLine(openAnchorX, yOpenAnchor, fretAnchorX, yAnchor, thick);
@@ -1683,7 +1743,7 @@ private:
                 g.drawLine(nutX, yNut, fretAnchorX, yAnchor, thick);
             }
 
-            const float bendDir = s >= 3 ? -1.f : 1.f;
+            const float bendDir = headstockLeft ? (s < 3 ? -1.f : 1.f) : (s >= 3 ? -1.f : 1.f);
             const float bendPx = active ? std::clamp(sv.bendSemitones, -2.f, 2.f) * 3.2f * bendDir : 0.f;
 
             if (active)
@@ -1741,7 +1801,8 @@ private:
         g.fillRoundedRectangle(bar.translated(1.5f, 2.5f), 3.f);
 
         // Rubber clamping pad slightly protruding on the fretwire side
-        juce::Rectangle<float> pad(bar.getX() - 1.2f, neckCenterY - halfH - 1.f, 2.2f, (halfH + 1.f) * 2.f);
+        const float padX = headstockLeft ? (bar.getRight() - 1.0f) : (bar.getX() - 1.2f);
+        juce::Rectangle<float> pad(padX, neckCenterY - halfH - 1.f, 2.2f, (halfH + 1.f) * 2.f);
         g.setColour(juce::Colour(0xff14161b));
         g.fillRoundedRectangle(pad, 1.f);
 
@@ -1791,7 +1852,7 @@ private:
                     if ((sv.pressedMask & (1u << static_cast<unsigned>(f))) == 0) continue;
                     if (f == sv.activeFret) continue;
                     const float cx = fretCenterX(f);
-                    const float cy = stringYAtX(s, std::min(cx, nutX));
+                    const float cy = stringYAtX(s, cx);
                     const float r = 6.5f;
                     g.setColour(juce::Colour(Palette::skyBright).withAlpha(0.32f));
                     g.fillEllipse(cx - r, cy - r, r * 2.f, r * 2.f);
@@ -1815,15 +1876,15 @@ private:
                 const float fromX = fretCenterX(sv.slideFromFret);
                 const float toX = fretCenterX(sv.activeFret);
                 markerX = fromX + (toX - fromX) * sv.slideProgress;
-                const float y0 = stringYAtX(s, std::min(fromX, nutX));
-                const float y1 = stringYAtX(s, std::min(markerX, nutX));
+                const float y0 = stringYAtX(s, fromX);
+                const float y1 = stringYAtX(s, markerX);
                 g.setColour(juce::Colour(Palette::skyBright).withAlpha(0.85f));
                 g.drawLine(fromX, y0, markerX, y1, 3.2f);
             }
 
-            const float bendDir = s >= 3 ? -1.f : 1.f;
+            const float bendDir = headstockLeft ? (s < 3 ? -1.f : 1.f) : (s >= 3 ? -1.f : 1.f);
             const float bendPx = std::clamp(sv.bendSemitones, -2.f, 2.f) * 3.0f * bendDir;
-            const float markerY = stringYAtX(s, std::min(markerX, nutX)) + bendPx;
+            const float markerY = stringYAtX(s, markerX) + bendPx;
 
             juce::Colour dotColor = juce::Colour(Palette::amberBright);
             if (snapshot.articulation == 2) dotColor = juce::Colour(Palette::roseBright);
@@ -2783,6 +2844,21 @@ public:
         midiSetupTitle.setFont(juce::Font(juce::FontOptions("Consolas", 11.f, juce::Font::bold)));
         midiSetupTitle.setColour(juce::Label::textColourId, juce::Colour(Palette::inkSecondary));
         settingsContent.addAndMakeVisible(midiSetupTitle);
+        displaySetupTitle.setText("GUITAR VIEW", juce::dontSendNotification);
+        displaySetupTitle.setFont(juce::Font(juce::FontOptions("Consolas", 11.f, juce::Font::bold)));
+        displaySetupTitle.setColour(juce::Label::textColourId, juce::Colour(Palette::inkSecondary));
+        settingsContent.addAndMakeVisible(displaySetupTitle);
+        orientationChoice.addItem("Headstock Left", 1);
+        orientationChoice.addItem("Headstock Right", 2);
+        orientationChoice.setTitle("Guitar orientation");
+        orientationChoice.setTooltip("Choose whether the guitar headstock faces left or right on the Player page.");
+        orientationChoice.onChange = [this]
+        {
+            guitarStage.setHeadstockLeft(orientationChoice.getSelectedId() != 2);
+        };
+        settingsContent.addAndMakeVisible(orientationChoice);
+        orientationAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+            state, "guitarOrientation", orientationChoice);
         settingsPage.placeMidiSetup(settingsContent);
         settingsContent.addAndMakeVisible(keyswitchSettings);
         addAndMakeVisible(keyboard);
@@ -2944,6 +3020,8 @@ public:
         midiSetupTitle.setBounds(15, 8, 170, 20);
         midiMode.setBounds(20, 38, 156, 30);
         mpeMode.setBounds(188, 38, 112, 30);
+        displaySetupTitle.setBounds(960, 8, 192, 20);
+        orientationChoice.setBounds(960, 38, 192, 30);
 
         keyLeft.setBounds(14, 514, 30, 24);
         keyFit.setBounds(14, 541, 30, 24);
@@ -3024,6 +3102,7 @@ private:
         if (capoButton.getButtonText() != capoLabel)
             capoButton.setButtonText(capoLabel);
 
+        guitarStage.setHeadstockLeft(readParam("guitarOrientation", 0.f) < 0.5f);
         guitarStage.setSnapshot(snapshot, pickupVal, volVal, toneVal, muteVal, handPos, ccHand, activeCapo, animPhase);
         settingsPage.syncState(snapshot, pickupVal, muteVal);
         if (keyswitchMap)
@@ -3228,7 +3307,9 @@ private:
     juce::TextButton playerControlsButton, backToPlayer{"Back to Player"};
     juce::Component playerContent, settingsContent;
     juce::Viewport settingsViewport;
-    juce::Label midiSetupTitle;
+    juce::Label midiSetupTitle, displaySetupTitle;
+    juce::ComboBox orientationChoice;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> orientationAttachment;
     juce::TextButton capoButton {"Capo: OFF"};
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> capoAttachment;
     juce::TextButton modeToggle, panicButton;
